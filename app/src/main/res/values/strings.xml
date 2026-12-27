@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Nothing OS Launcher</string>
+    <string name="accessibility_lock_label">Nothing Launcher Double-Tap Lock</string>
+    <string name="accessibility_lock_description">Memungkinkan ketuk dua kali (double tap) pada area kosong Home Screen untuk mengunci layar tanpa memerlukan PIN saat membuka kembali.</string>
+</resources>
