@@ -50,6 +50,7 @@ data class LauncherSettings(
     val clockStyle: ClockStyle = ClockStyle.DIGITAL_DOT,
     val hiddenPackages: Set<String> = emptySet(),
     val pinnedPackages: List<String> = emptyList(),
+    val homeGridApps: List<String> = emptyList(),
     val folderApps: List<String> = emptyList(),
     val folderName: String = "ESSENTIALS"
 )
@@ -67,3 +68,11 @@ data class SystemToggleState(
     val flashlightEnabled: Boolean = false,
     val mobileDataEnabled: Boolean = false
 )
+
+enum class HomeDropZone {
+    HOME_GRID,
+    DOCK,
+    FOLDER,
+    REMOVE
+}
+

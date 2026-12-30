@@ -1,6 +1,9 @@
 package com.nothing.launcher.ui.screens
 
 import android.graphics.Rect
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,11 +31,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -46,20 +44,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nothing.launcher.R
 import com.nothing.launcher.data.AppInfo
 import com.nothing.launcher.ui.components.NothingCard
 import com.nothing.launcher.ui.components.nothingPressScale
@@ -74,7 +79,7 @@ private val ALPHABET = listOf('#') + ('A'..'Z').toList()
 
 @Composable
 fun AppDrawerSheet(
-    progress: Float,
+    drawerProgress: Animatable<Float, *>,
     apps: List<AppInfo>,
     searchQuery: String,
     colorFilter: ColorFilter?,
@@ -85,14 +90,68 @@ fun AppDrawerSheet(
     onOpenSettings: () -> Unit,
     onClose: () -> Unit
 ) {
-    if (progress <= 0.01f) return
-
     val colors = LocalNothingColors.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var activeLetter by remember { mutableStateOf<Char?>(null) }
     var scrollerHeightPx by remember { mutableIntStateOf(1) }
+
+    val animDuration = if (animationsEnabled) 200 else 0
+
+    // Nested scroll connection lets the user swipe down smoothly ANYWHERE on the list when at top
+    val dismissConnection = remember(listState, animationsEnabled) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source == NestedScrollSource.Drag && available.y > 0f &&
+                    listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                ) {
+                    val deltaProgress = available.y / 700f
+                    val next = (drawerProgress.value - deltaProgress).coerceIn(0f, 1f)
+                    scope.launch { drawerProgress.snapTo(next) }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.Drag && available.y < 0f && drawerProgress.value < 1f) {
+                    val deltaProgress = available.y / 700f
+                    val next = (drawerProgress.value - deltaProgress).coerceIn(0f, 1f)
+                    scope.launch { drawerProgress.snapTo(next) }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (drawerProgress.value < 0.99f) {
+                    val shouldClose = drawerProgress.value < 0.72f || available.y > 900f
+                    drawerProgress.animateTo(
+                        targetValue = if (shouldClose) 0f else 1f,
+                        animationSpec = tween(animDuration, easing = FastOutSlowInEasing)
+                    )
+                    return available
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (drawerProgress.value < 0.99f) {
+                    val shouldClose = drawerProgress.value < 0.72f || available.y > 900f
+                    drawerProgress.animateTo(
+                        targetValue = if (shouldClose) 0f else 1f,
+                        animationSpec = tween(animDuration, easing = FastOutSlowInEasing)
+                    )
+                }
+                return Velocity.Zero
+            }
+        }
+    }
 
     val letterIndexMap = remember(apps) {
         val map = mutableMapOf<Char, Int>()
@@ -108,24 +167,61 @@ fun AppDrawerSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = progress }
+            .graphicsLayer {
+                alpha = drawerProgress.value
+            }
             .background(colors.drawerScrim)
+            .nestedScroll(dismissConnection)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationY = (1f - progress) * 260f
+                    translationY = (1f - drawerProgress.value) * size.height * 0.25f
                 }
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
         ) {
-            // Top bar: Close & Settings
+            // Subtle drag handle pill at top to indicate swipe-down gesture
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(animationsEnabled) {
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                val next = (drawerProgress.value - dragAmount / 700f).coerceIn(0f, 1f)
+                                scope.launch { drawerProgress.snapTo(next) }
+                            },
+                            onDragEnd = {
+                                if (drawerProgress.value < 0.78f) onClose()
+                                else scope.launch {
+                                    drawerProgress.animateTo(
+                                        1f,
+                                        tween(animDuration, easing = FastOutSlowInEasing)
+                                    )
+                                }
+                            }
+                        )
+                    }
+                    .padding(top = 8.dp, bottom = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(colors.border)
+                )
+            }
+
+            // Minimal header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 10.dp),
+                    .padding(top = 4.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -134,21 +230,13 @@ fun AppDrawerSheet(
                     style = NothingTypography.drawerHeader,
                     color = colors.textPrimary
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Pengaturan Launcher",
-                            tint = colors.textPrimary
-                        )
-                    }
-                    IconButton(onClick = onClose) {
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Tutup App Drawer",
-                            tint = colors.textPrimary
-                        )
-                    }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_settings),
+                        contentDescription = "Pengaturan Launcher",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
 
@@ -156,8 +244,8 @@ fun AppDrawerSheet(
             NothingCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(24.dp)
+                    .height(46.dp),
+                shape = RoundedCornerShape(23.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -166,10 +254,10 @@ fun AppDrawerSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Search,
+                        painter = painterResource(R.drawable.ic_search),
                         contentDescription = null,
                         tint = colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f)) {
@@ -195,25 +283,25 @@ fun AppDrawerSheet(
                     }
                     if (searchQuery.isNotEmpty()) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            painter = painterResource(R.drawable.ic_close),
                             contentDescription = "Hapus",
                             tint = colors.textSecondary,
                             modifier = Modifier
-                                .size(20.dp)
+                                .size(19.dp)
                                 .clickable { onSearchQueryChange("") }
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // App list + Right A-Z Fast Scroller
             Box(modifier = Modifier.weight(1f)) {
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(bottom = 24.dp, end = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(
@@ -298,7 +386,6 @@ fun AppDrawerSheet(
                     }
                 }
 
-                // Floating Dot-Matrix Letter Preview during scrub
                 activeLetter?.let { letter ->
                     NothingCard(
                         modifier = Modifier
@@ -358,7 +445,7 @@ private fun DrawerAppRow(
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(42.dp)
                 .clip(CircleShape)
                 .background(colors.surface)
                 .border(1.dp, colors.border, CircleShape)

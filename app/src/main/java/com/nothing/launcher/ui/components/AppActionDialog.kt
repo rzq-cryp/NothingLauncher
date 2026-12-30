@@ -32,11 +32,13 @@ import com.nothing.launcher.ui.theme.NothingTypography
 fun AppActionDialog(
     app: AppInfo,
     isPinned: Boolean,
+    isOnHomeGrid: Boolean,
     isInFolder: Boolean,
     isHidden: Boolean,
     animationsEnabled: Boolean,
     onOpenInfo: () -> Unit,
     onTogglePin: () -> Unit,
+    onToggleHomeGrid: () -> Unit,
     onToggleFolder: () -> Unit,
     onToggleHide: () -> Unit,
     onDismiss: () -> Unit
@@ -80,6 +82,14 @@ fun AppActionDialog(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
 
+                ActionRow(
+                    label = if (isOnHomeGrid) "Lepas dari Grid Home" else "Tambah ke Grid Home",
+                    animationsEnabled = animationsEnabled,
+                    onClick = {
+                        onToggleHomeGrid()
+                        onDismiss()
+                    }
+                )
                 ActionRow(
                     label = if (isPinned) "Lepas dari Dock" else "Sematkan ke Dock",
                     animationsEnabled = animationsEnabled,

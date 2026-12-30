@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 class AppRepository(private val context: Context) {
 
     private val iconCache = ConcurrentHashMap<String, ImageBitmap>()
-    private val iconSizePx = 128
+    private val iconSizePx = 96
 
     fun observeInstalledApps(): Flow<List<AppInfo>> = callbackFlow {
         trySend(loadApps())

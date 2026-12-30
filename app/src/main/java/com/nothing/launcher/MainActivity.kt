@@ -17,6 +17,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
             val allApps by viewModel.allApps.collectAsStateWithLifecycle()
             val drawerApps by viewModel.drawerApps.collectAsStateWithLifecycle()
             val pinnedApps by viewModel.pinnedApps.collectAsStateWithLifecycle()
+            val homeGridApps by viewModel.homeGridApps.collectAsStateWithLifecycle()
             val folderApps by viewModel.folderApps.collectAsStateWithLifecycle()
             val batteryState by viewModel.batteryState.collectAsStateWithLifecycle()
             val toggleState by viewModel.toggleState.collectAsStateWithLifecycle()
@@ -66,7 +68,6 @@ class MainActivity : ComponentActivity() {
                     enabled = settings.monochromeIcons
                 )
 
-                // Sync system bar icon contrast with Light/Dark mode
                 LaunchedEffect(colors.isDark) {
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
                     controller.isAppearanceLightStatusBars = !colors.isDark
@@ -75,11 +76,13 @@ class MainActivity : ComponentActivity() {
 
                 val scope = rememberCoroutineScope()
                 val drawerProgress = remember { Animatable(0f) }
+                // Only recompose root when crossing visibility threshold — zero frame drops!
+                val isDrawerVisible by remember { derivedStateOf { drawerProgress.value > 0.01f } }
                 var isFolderExpanded by remember { mutableStateOf(false) }
                 var showSettings by remember { mutableStateOf(false) }
                 var selectedAppForMenu by remember { mutableStateOf<AppInfo?>(null) }
 
-                val animDuration = if (settings.animationsEnabled) 240 else 0
+                val animDuration = if (settings.animationsEnabled) 200 else 0
 
                 BackHandler(enabled = true) {
                     when {
@@ -94,7 +97,6 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        // Otherwise stay on Home Screen (standard Launcher behavior)
                     }
                 }
 
@@ -102,6 +104,7 @@ class MainActivity : ComponentActivity() {
                     HomeScreen(
                         settings = settings,
                         pinnedApps = pinnedApps,
+                        homeGridApps = homeGridApps,
                         folderApps = folderApps,
                         batteryState = batteryState,
                         toggleState = toggleState,
@@ -129,36 +132,39 @@ class MainActivity : ComponentActivity() {
                                 animationsEnabled = settings.animationsEnabled
                             )
                         },
+                        onDropApp = viewModel::handleDrop,
                         onLongPressApp = { app -> selectedAppForMenu = app },
                         onOpenSettings = { showSettings = true }
                     )
 
-                    AppDrawerSheet(
-                        progress = drawerProgress.value,
-                        apps = drawerApps,
-                        searchQuery = searchQuery,
-                        colorFilter = colorFilter,
-                        animationsEnabled = settings.animationsEnabled,
-                        onSearchQueryChange = viewModel::onSearchQueryChanged,
-                        onLaunchApp = { app, bounds ->
-                            SystemActions.launchApp(
-                                context = this@MainActivity,
-                                app = app,
-                                sourceBounds = bounds,
-                                animationsEnabled = settings.animationsEnabled
-                            )
-                        },
-                        onLongPressApp = { app -> selectedAppForMenu = app },
-                        onOpenSettings = { showSettings = true },
-                        onClose = {
-                            scope.launch {
-                                drawerProgress.animateTo(
-                                    0f,
-                                    tween(animDuration, easing = FastOutSlowInEasing)
+                    if (isDrawerVisible) {
+                        AppDrawerSheet(
+                            drawerProgress = drawerProgress,
+                            apps = drawerApps,
+                            searchQuery = searchQuery,
+                            colorFilter = colorFilter,
+                            animationsEnabled = settings.animationsEnabled,
+                            onSearchQueryChange = viewModel::onSearchQueryChanged,
+                            onLaunchApp = { app, bounds ->
+                                SystemActions.launchApp(
+                                    context = this@MainActivity,
+                                    app = app,
+                                    sourceBounds = bounds,
+                                    animationsEnabled = settings.animationsEnabled
                                 )
+                            },
+                            onLongPressApp = { app -> selectedAppForMenu = app },
+                            onOpenSettings = { showSettings = true },
+                            onClose = {
+                                scope.launch {
+                                    drawerProgress.animateTo(
+                                        0f,
+                                        tween(animDuration, easing = FastOutSlowInEasing)
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
 
                     AnimatedVisibility(
                         visible = showSettings,
@@ -189,11 +195,13 @@ class MainActivity : ComponentActivity() {
                         AppActionDialog(
                             app = app,
                             isPinned = pinnedApps.any { it.packageName == app.packageName },
+                            isOnHomeGrid = homeGridApps.any { it.packageName == app.packageName },
                             isInFolder = folderApps.any { it.packageName == app.packageName },
                             isHidden = app.packageName in settings.hiddenPackages,
                             animationsEnabled = settings.animationsEnabled,
                             onOpenInfo = { SystemActions.openAppInfo(this@MainActivity, app.packageName) },
                             onTogglePin = { viewModel.togglePinToDock(app.packageName) },
+                            onToggleHomeGrid = { viewModel.toggleAppOnHomeGrid(app.packageName) },
                             onToggleFolder = { viewModel.toggleAppInFolder(app.packageName) },
                             onToggleHide = { viewModel.toggleHiddenPackage(app.packageName) },
                             onDismiss = { selectedAppForMenu = null }

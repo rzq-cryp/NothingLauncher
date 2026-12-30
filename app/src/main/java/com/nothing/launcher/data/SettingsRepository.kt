@@ -24,6 +24,7 @@ class SettingsRepository(private val context: Context) {
         val CLOCK_STYLE = stringPreferencesKey("clock_style")
         val HIDDEN_PACKAGES = stringSetPreferencesKey("hidden_packages")
         val PINNED_PACKAGES = stringPreferencesKey("pinned_packages")
+        val HOME_GRID_APPS = stringPreferencesKey("home_grid_apps")
         val FOLDER_APPS = stringPreferencesKey("folder_apps")
         val FOLDER_NAME = stringPreferencesKey("folder_name")
     }
@@ -44,6 +45,10 @@ class SettingsRepository(private val context: Context) {
             } ?: ClockStyle.DIGITAL_DOT,
             hiddenPackages = prefs[Keys.HIDDEN_PACKAGES] ?: emptySet(),
             pinnedPackages = prefs[Keys.PINNED_PACKAGES]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?: emptyList(),
+            homeGridApps = prefs[Keys.HOME_GRID_APPS]
                 ?.split(",")
                 ?.filter { it.isNotBlank() }
                 ?: emptyList(),
@@ -90,6 +95,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setPinnedPackages(packages: List<String>) {
         context.dataStore.edit { it[Keys.PINNED_PACKAGES] = packages.joinToString(",") }
+    }
+
+    suspend fun setHomeGridApps(packages: List<String>) {
+        context.dataStore.edit { it[Keys.HOME_GRID_APPS] = packages.joinToString(",") }
     }
 
     suspend fun setFolderApps(packages: List<String>) {
